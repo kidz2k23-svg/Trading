@@ -13,6 +13,7 @@ input,button{font-size:16px;padding:12px;border-radius:8px;border:1px solid #3a4
 input{background:#1b2a45;color:#eaf0fa;min-width:0}
 button{background:#f2b441;color:#101a2e;border:0}
 #google{background:#fff;font-weight:bold}
+#wait{padding:16px}
 nav{display:flex;background:#1b2a45}
 nav button{flex:1;background:none;color:#eaf0fa;border-radius:0}
 #list{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:10px}
@@ -26,7 +27,9 @@ nav button{flex:1;background:none;color:#eaf0fa;border-radius:0}
 </head>
 <body>
 
-<section id="login">
+<p id="wait">Loading, please wait…</p>
+
+<section id="login" hidden>
   <h1>TradeApp</h1>
   <button id="google">Continue with Google</button>
   <p>or use email</p>
@@ -85,15 +88,14 @@ const fail = e => alert((e.code || 'Error') + ': ' + e.message);
 let me, isTeam = false, chatId, stopChat, stopInbox;
 
 function show(page) {
+  $('wait').hidden = true;
   ['login','inbox','chat','profile'].forEach(id => $(id).hidden = id !== page);
   document.querySelector('nav').hidden = page === 'login';
   $('back').hidden = !isTeam;
 }
 
 $('google').onclick = () =>
-  auth.signInWithPopup(new firebase.auth.GoogleAuthProvider())
-    .then(r => alert('Signed in: ' + r.user.email))
-    .catch(fail);
+  auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()).catch(fail);
 
 $('signin').onclick = () =>
   auth.signInWithEmailAndPassword($('email').value.trim(), $('pass').value).catch(fail);
@@ -108,15 +110,17 @@ $('signup').onclick = async () => {
   } catch (e) { fail(e); }
 };
 
-auth.onAuthStateChanged(async user => {
+auth.onAuthStateChanged(user => {
   me = user;
+  isTeam = false;
   if (!user) return show('login');
+  home();
   const info = { email: user.email };
   if (user.displayName) info.name = user.displayName;
   db.doc('users/' + user.uid).set(info, { merge: true }).catch(fail);
-  try { isTeam = (await db.doc('team/' + user.uid).get()).exists; }
-  catch (e) { isTeam = false; }
-  home();
+  db.doc('team/' + user.uid).get().then(d => {
+    if (d.exists) { isTeam = true; home(); }
+  }).catch(fail);
 });
 
 function home() {
