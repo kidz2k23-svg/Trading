@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trading</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;font-family:sans-serif}
+body{background:#101a2e;color:#eaf0fa;height:100vh;height:100dvh;display:flex;flex-direction:column}
+[hidden]{display:none!important}
+section{flex:1;min-height:0;display:flex;flex-direction:column;padding:16px;gap:12px;overflow-y:auto}
+input,button{font-size:16px;padding:12px;border-radius:8px;border:1px solid #3a4d75}
+input{background:#1b2a45;color:#eaf0fa;min-width:0}
+button{background:#f2b441;color:#101a2e;border:0}
+#google{background:#fff;font-weight:bold}
+#admin{background:none;color:#f2b441;border:1px solid #f2b441}
+#wait{padding:16px}
+nav{display:flex;background:#1b2a45}
+nav button{flex:1;background:none;color:#eaf0fa;border-radius:0}
+.top{display:flex;justify-content:space-between;align-items:center}
+#price{font-size:30px;font-weight:bold;font-variant-numeric:tabular-nums}
+#home small{opacity:.7}
+#chart{flex:none;height:40vh;min-height:200px;width:100%;background:#0b1323;border-radius:10px}
+.card{background:#1b2a45;border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:8px}
+#link{user-select:all;overflow-wrap:anywhere;color:#f2b441}
+#list{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:10px}
+.msg{max-width:80%;background:#1b2a45;border-radius:10px;padding:10px;overflow-wrap:anywhere}
+.me{align-self:flex-end;background:#31497a}
+.msg img{max-width:100%;display:block}
+.msg small{display:block;opacity:.7;margin-top:4px;font-size:11px}
+.bar{display:flex;gap:6px}
+#comments{display:flex;flex-direction:column;gap:8px}
+.comment{background:#1b2a45;border-radius:10px;padding:10px;overflow-wrap:anywhere}
+.comment small{display:block;opacity:.7;font-size:11px}
+.reply{margin-left:24px}
+.comment button{background:none;color:#f2b441;padding:4px 0;font-size:13px}
+.bar input{flex:1}
+</style>
+</head>
+<body>
+
+<p id="wait">Loading, please wait…</p>
+
+<section id="login" hidden>
+  <h1>Trading</h1>
+  <button id="google">Continue with Google</button>
+  <p>or use email</p>
+  <input id="name" placeholder="Name (new accounts)">
+  <input id="email" type="email" autocomplete="username" placeholder="Email">
+  <input id="pass" type="password" autocomplete="current-password" placeholder="Password (6+ characters)">
+  <button id="signin">Log in</button>
+  <button id="signup">Create account</button>
+  <button id="admin">Admin login</button>
+</section>
+
+<section id="home" hidden>
+  <div class="top"><h2>Trading</h2><div id="price">100.00</div></div>
+  <small>Demo chart: random prices, not a real market</small>
+  <canvas id="chart"></canvas>
+  <div class="card">
+    <h3>Invite friends</h3>
+    <p>Share the download link. Practice app, no real money.</p>
+    <p id="link"></p>
+    <button id="share">Share invite</button>
+  </div>
+  <h3>Comments</h3>
+  <div id="comments"></div>
+  <div class="bar">
+    <input id="comment" maxlength="500" placeholder="Write a comment">
+    <button id="post">Post</button>
+  </div>
+</section>
+
+<section id="inbox" hidden>
+  <h2>Admin inbox</h2>
+  <div id="chats" style="display:flex;flex-direction:column;gap:8px"></div>
+</section>
+
+<section id="chat" hidden>
+  <div class="bar"><button id="back">Back</button><h2 id="title">Chat with us</h2></div>
+  <div id="list"></div>
+  <div class="bar">
+    <button id="photo">Photo</button>
+    <input id="file" type="file" accept="image/*" hidden>
+    <input id="text" placeholder="Message">
+    <button id="send">Send</button>
+  </div>
+</section>
+
+<section id="profile" hidden>
+  <h2>Profile</h2>
+  <p id="who"></p>
+  <p>Your referral code: <b id="code"></b></p>
+  <input id="phone" type="tel" placeholder="Phone number">
+  <button id="save">Save</button>
+  <button id="out">Sign out</button>
+</section>
+
+<nav hidden>
+  <button id="toHome">Home</button>
+  <button id="toChat">Chat</button>
+  <button id="toProfile">Profile</button>
+</nav>
+
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+<script>
+firebase.initializeApp({
+  apiKey: "AIzaSyCDAPaNm2j0pHApU0iThESfkl5IG4dqRCM",
+  authDomain: "trading-70457.firebaseapp.com",
+  projectId: "trading-70457",
+  storageBucket: "trading-70457.firebasestorage.app",
+  messagingSenderId: "795295584632",
+  appId: "1:795295584632:web:80f0f074910e7e9e0cf88d"
+});
+const auth = firebase.auth(), db = firebase.firestore();
+// Keep users signed in on this phone (Firebase never exposes the password)
+auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(e => console.warn(e));
+const codeFor = uid => 'TR-' + uid.slice(0, 8).toUpperCase();
+const now = () => firebase.firestore.FieldValue.serverTimestamp();
+const $ = id => document.getElementById(id);
+const fail = e => alert((e.code || 'Error') + ': ' + e.message);
+let stopComments, replyTo = null;
+let me, isTeam = false, wantAdmin = false, chatId, stopChat, stopInbox;
+
+function show(page) {
+  $('wait').hidden = true;
+  ['login','home','inbox','chat','profile'].forEach(id => $(id).hidden = id !== page);
+  document.querySelector('nav').hidden = page === 'login';
+  $('back').hidden = !isTeam;
+}
+
+$('google').onclick = () => {
+  wantAdmin = false;
+  auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()).catch(fail);
+};
+function emailLogin(admin) {
+  wantAdmin = admin;
+  auth.signInWithEmailAndPassword($('email').value.trim(), $('pass').value).catch(fail);
+}
+$('signin').onclick = () => emailLogin(false);
+$('admin').onclick = () => emailLogin(true);
+
+$('signup').onclick = async () => {
+  wantAdmin = false;
+  const name = $('name').value.trim();
+  if (!name) return alert('Enter your name.');
+  try {
+    const r = await auth.createUserWithEmailAndPassword($('email').value.trim(), $('pass').value);
+    await r.user.updateProfile({ displayName: name });
+    await db.doc('users/' + r.user.uid).set({ name, email: r.user.email }, { merge: true });
+  } catch (e) { fail(e); }
+};
+
+auth.onAuthStateChanged(user => {
+  me = user;
+  isTeam = false;
+  if (!user) {
+    if (stopComments) stopComments();
+    stopComments = null;
+    return show('login');
+  }
+  watchComments();
+  show('home');
+  const info = { email: user.email, referralCode: codeFor(user.uid) };
+  if (user.displayName) info.name = user.displayName;
+  db.doc('users/' + user.uid).set(info, { merge: true }).catch(fail);
+  db.doc('team/' + user.uid).get().then(d => {
+    if (d.exists) { isTeam = true; chatHome(); }
+    else if (wantAdmin) {
+      alert('This account is not an admin.');
+      auth.signOut();
+    }
+  }).catch(fail);
+});
+
+function watchComments() {
+  if (stopComments) return;
+  stopComments = db.collection('comments').orderBy('time').onSnapshot(snap => {
+    const all = snap.docs.map(d => ({ id: d.id, ...d.data({ serverTimestamps: 'estimate' }) }));
+    const box = c => {
+      const el = document.createElement('div');
+      el.className = 'comment' + (c.parent ? ' reply' : '');
+      const who = document.createElement('small');
+      who.textContent = (c.admin ? 'Admin · ' : '') + c.name + ' · ' + c.time.toDate().toLocaleString();
+      const btn = document.createElement('button');
+      btn.textContent = 'Reply';
+      btn.onclick = () => {
+        replyTo = c.parent || c.id;
+        $('comment').placeholder = 'Reply to ' + c.name;
+        $('comment').focus();
+      };
+      el.append(who, c.text, document.createElement('br'), btn);
+      return el;
+    };
+    $('comments').textContent = '';
+    all.filter(c => !c.parent).reverse().forEach(c => {
+      $('comments').append(box(c), ...all.filter(x => x.parent === c.id).map(box));
+    });
+  }, fail);
+}
+$('post').onclick = () => {
+  const text = $('comment').value.trim();
+  if (!text) return;
+  db.collection('comments').add({
+    text, parent: replyTo, uid: me.uid, admin: isTeam,
+    name: me.displayName || 'User', time: now()
+  }).catch(fail);
+  $('comment').value = '';
+  $('comment').placeholder = 'Write a comment';
+  replyTo = null;
+};
+
+function chatHome() {
+  if (!isTeam) return openChat(me.uid, 'Chat with us');
+  show('inbox');
+  if (stopInbox) return;
+  stopInbox = db.collection('chats').orderBy('updated', 'desc').onSnapshot(snap => {
+    $('chats').textContent = '';
+    snap.forEach(d => {
+      const b = document.createElement('button');
+      const name = d.data().name || 'User';
+      b.textContent = name + (d.data().lastSender === 'member' ? ' • needs reply' : '');
+      b.onclick = () => openChat(d.id, name);
+      $('chats').append(b);
+    });
+  }, fail);
+}
+
+function openChat(id, title) {
+  chatId = id;
+  $('title').textContent = title;
+  $('list').textContent = '';
+  show('chat');
+  if (stopChat) stopChat();
+  stopChat = db.collection('chats/' + id + '/messages').orderBy('time').onSnapshot(snap => {
+    $('list').textContent = '';
+    snap.forEach(d => {
+      const m = d.data({ serverTimestamps: 'estimate' });
+      const box = document.createElement('div');
+      box.className = 'msg' + (m.sender === me.uid ? ' me' : '');
+      if (m.image) {
+        const img = document.createElement('img');
+        img.onload = () => $('list').scrollTop = $('list').scrollHeight;
+        img.src = m.image;
+        box.append(img);
+      } else box.append(m.text);
+      const info = document.createElement('small');
+      info.textContent = (m.sender === id ? '' : 'Admin · ') + m.time.toDate().toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+      box.append(info);
+      $('list').append(box);
+    });
+    $('list').scrollTop = $('list').scrollHeight;
+  }, fail);
+}
+
+function send(data) {
+  const summary = { updated: now(), lastSender: isTeam ? 'admin' : 'member' };
+  if (!isTeam) summary.name = me.displayName || me.email;
+  db.doc('chats/' + chatId).set(summary, { merge: true }).catch(fail);
+  db.collection('chats/' + chatId + '/messages')
+    .add({ ...data, sender: me.uid, time: now() }).catch(fail);
+}
+
+$('send').onclick = () => {
+  const text = $('text').value.trim();
+  if (text) send({ text });
+  $('text').value = '';
+};
+$('photo').onclick = () => $('file').click();
+$('file').onchange = () => {
+  const file = $('file').files[0];
+  if (!file) return;
+  const img = new Image();
+  img.onload = () => {
+    const scale = Math.min(1, 800 / Math.max(img.width, img.height));
+    const c = document.createElement('canvas');
+    c.width = img.width * scale;
+    c.height = img.height * scale;
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    send({ image: c.toDataURL('image/jpeg', 0.6) });
+    URL.revokeObjectURL(img.src);
+  };
+  img.src = URL.createObjectURL(file);
+  $('file').value = '';
+};
+
+$('back').onclick = chatHome;
+$('toChat').onclick = chatHome;
+$('toHome').onclick = () => show('home');
+$('toProfile').onclick = async () => {
+  show('profile');
+  $('code').textContent = codeFor(me.uid);
+  $('who').textContent = (me.displayName || '') + ' (' + me.email + ')';
+  try { $('phone').value = (await db.doc('users/' + me.uid).get()).data()?.phone || ''; }
+  catch (e) { fail(e); }
+};
+$('save').onclick = () =>
+  db.doc('users/' + me.uid).set({ phone: $('phone').value }, { merge: true })
+    .then(() => alert('Saved'), fail);
+$('out').onclick = () => auth.signOut().then(() => location.reload());
+
+// Invite friends
+const DOWNLOAD_LINK = 'PASTE_YOUR_DOWNLOAD_LINK_HERE';
+$('link').textContent = DOWNLOAD_LINK;
+$('share').onclick = async () => {
+  const text = 'Try Trading, a practice app with no real money.\nDownload: ' + DOWNLOAD_LINK + '\nMy referral code: ' + codeFor(me.uid);
+  try {
+    if (navigator.share) return await navigator.share({ text });
+  } catch (e) {
+    if (e.name === 'AbortError') return;
+  }
+  try {
+    await navigator.clipboard.writeText(text);
+    alert('Invite copied. Paste it to your friend.');
+  } catch (e) {
+    alert('Press and hold the link to copy it.');
+  }
+};
+
+// Live demo chart
+const STEP = 500, COUNT = 80;
+const points = [100];
+const next = () => points[points.length - 1] + Math.random() - 0.5;
+while (points.length < COUNT) points.push(next());
+let tick = Date.now(), lo, hi;
+setInterval(() => {
+  points.push(next());
+  points.shift();
+  tick = Date.now();
+}, STEP);
+
+function draw() {
+  requestAnimationFrame(draw);
+  const c = $('chart'), w = c.clientWidth, h = c.clientHeight;
+  if (!w) return;
+  const r = window.devicePixelRatio || 1;
+  if (c.width !== Math.round(w * r) || c.height !== Math.round(h * r)) {
+    c.width = Math.round(w * r);
+    c.height = Math.round(h * r);
+  }
+  const g = c.getContext('2d');
+  g.setTransform(r, 0, 0, r, 0, 0);
+  g.clearRect(0, 0, w, h);
+
+  // Glide between the last two prices
+  const t = Math.min(1, (Date.now() - tick) / STEP);
+  const prev = points[COUNT - 2];
+  const live = prev + (points[COUNT - 1] - prev) * t;
+  const shown = points.slice(0, -1).concat(live);
+  const min = Math.min(...shown) - 0.5, max = Math.max(...shown) + 0.5;
+  lo = lo === undefined ? min : lo + (min - lo) * 0.05;
+  hi = hi === undefined ? max : hi + (max - hi) * 0.05;
+
+  const plot = w - 60, endX = plot * 0.8, gap = endX / (COUNT - 2);
+  const x = i => i === COUNT - 1 ? endX : (i - t) * gap + gap;
+  const y = p => 20 + (hi - p) / (hi - lo) * (h - 50);
+
+  // Grid, price scale and time scale
+  g.font = '11px sans-serif';
+  g.lineWidth = 1;
+  g.strokeStyle = '#1b2a45';
+  g.fillStyle = '#7f90b3';
+  g.beginPath();
+  for (let i = 0; i <= 4; i++) {
+    const p = lo + (hi - lo) * i / 4;
+    g.moveTo(0, y(p)); g.lineTo(plot, y(p));
+    g.fillText(p.toFixed(2), plot + 8, y(p) + 4);
+  }
+  for (let i = 1; i <= 3; i++) {
+    const px = plot * i / 4;
+    g.moveTo(px, 0); g.lineTo(px, h - 22);
+    const when = new Date(Date.now() - (endX - px) / gap * STEP);
+    g.fillText(when.toTimeString().slice(0, 8), px - 24, h - 8);
+  }
+  g.stroke();
+
+  // Price line with shaded area
+  const color = points[COUNT - 1] >= prev ? '#4cc38a' : '#f0736a';
+  g.beginPath();
+  shown.forEach((p, i) => g.lineTo(x(i), y(p)));
+  g.strokeStyle = color;
+  g.lineWidth = 2;
+  g.stroke();
+  g.lineTo(endX, h - 22);
+  g.lineTo(x(0), h - 22);
+  const fade = g.createLinearGradient(0, 0, 0, h);
+  fade.addColorStop(0, color + '55');
+  fade.addColorStop(1, color + '00');
+  g.fillStyle = fade;
+  g.fill();
+
+  // Current price line, tag and trading dot
+  const dotY = y(live);
+  g.setLineDash([5, 5]);
+  g.lineWidth = 1;
+  g.beginPath();
+  g.moveTo(0, dotY); g.lineTo(plot, dotY);
+  g.stroke();
+  g.setLineDash([]);
+  g.fillStyle = color;
+  g.fillRect(plot, dotY - 11, 60, 22);
+  g.fillStyle = '#0b1323';
+  g.fillText(live.toFixed(2), plot + 8, dotY + 4);
+
+  const pulse = (Date.now() % 1000) / 1000;
+  g.fillStyle = color;
+  g.globalAlpha = 1 - pulse;
+  g.beginPath();
+  g.arc(endX, dotY, 5 + pulse * 12, 0, 7);
+  g.fill();
+  g.globalAlpha = 1;
+  g.beginPath();
+  g.arc(endX, dotY, 5, 0, 7);
+  g.fill();
+
+  $('price').textContent = live.toFixed(2);
+  $('price').style.color = color;
+}
+requestAnimationFrame(draw);
+</script>
+<script>
+// Coins and member list add-on
+const bal = document.createElement('h3');
+document.querySelector('#home .top').after(bal);
+const bal2 = document.createElement('h3');
+$('who').after(bal2);
+
+const coinBar = document.createElement('div');
+coinBar.innerHTML = '<p id="memberCoins"></p><div class="bar"><input id="amount" type="number" min="1" placeholder="Coins"><button id="addCoins">Add coins</button></div>';
+coinBar.hidden = true;
+$('list').before(coinBar);
+
+let stopWallet, stopMember, stopUsers, stopThreads;
+auth.onAuthStateChanged(user => {
+  if (stopWallet) stopWallet();
+  if (!user) return;
+  stopWallet = db.doc('wallets/' + user.uid).onSnapshot(d => {
+    bal.textContent = bal2.textContent = 'Balance: ' + (d.data()?.coins || 0) + ' coins (virtual, no cash value)';
+  }, fail);
+});
+
+const oldOpen = openChat;
+openChat = (id, title) => {
+  oldOpen(id, title);
+  if (stopMember) stopMember();
+  coinBar.hidden = !isTeam;
+  $('amount').value = '';
+  if (isTeam) stopMember = db.doc('wallets/' + id).onSnapshot(d => {
+    $('memberCoins').textContent = 'Member balance: ' + (d.data()?.coins || 0) + ' coins';
+  }, fail);
+};
+$('addCoins').onclick = () => {
+  const n = Number($('amount').value);
+  if (!Number.isInteger(n) || n < 1) return alert('Enter a whole number.');
+  if (!confirm('Add ' + n + ' coins to ' + $('title').textContent + '?')) return;
+  db.doc('wallets/' + chatId)
+    .set({ coins: firebase.firestore.FieldValue.increment(n) }, { merge: true })
+    .catch(fail);
+  $('amount').value = '';
+};
+
+const oldSend = send;
+send = data => {
+  oldSend(data);
+  db.doc('chats/' + chatId).set({ last: data.text || 'Photo' }, { merge: true }).catch(fail);
+};
+
+const oldHome = chatHome;
+let users = [], threads = {};
+function drawMembers() {
+  const time = u => threads[u.id]?.updated?.toMillis() || 0;
+  $('chats').textContent = '';
+  users.sort((a, b) => time(b) - time(a)).forEach(u => {
+    const t = threads[u.id] || {};
+    const name = u.name || u.email || 'User';
+    const b = document.createElement('button');
+    b.style.textAlign = 'left';
+    b.style.whiteSpace = 'pre-line';
+    b.textContent = name + (t.lastSender === 'member' ? ' • needs reply' : '') +
+      '\n' + (t.last || 'No messages yet').slice(0, 40) +
+      (t.updated ? ' · ' + t.updated.toDate().toLocaleString() : '');
+    b.onclick = () => openChat(u.id, name);
+    $('chats').append(b);
+  });
+}
+chatHome = () => {
+  if (!isTeam) return oldHome();
+  show('inbox');
+  if (stopUsers) return drawMembers();
+  stopUsers = db.collection('users').onSnapshot(s => {
+    users = s.docs.map(d => ({ id: d.id, ...d.data() }));
+    drawMembers();
+  }, fail);
+  stopThreads = db.collection('chats').onSnapshot(s => {
+    threads = {};
+    s.forEach(d => threads[d.id] = d.data({ serverTimestamps: 'estimate' }));
+    drawMembers();
+  }, fail);
+};
+$('back').onclick = $('toChat').onclick = () => chatHome();
+</script>
+</body>
+</html>
