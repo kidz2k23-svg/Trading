@@ -37,6 +37,7 @@ nav button{flex:1;background:none;color:#eaf0fa;border-radius:0}
 .reply{margin-left:24px}
 .comment button{background:none;color:#f2b441;padding:4px 0;font-size:13px}
 .bar input{flex:1}
+.notice{margin:6px 0 10px;font-size:18px;font-weight:700;color:#eaf0fa;line-height:1.3}
 </style>
 </head>
 <body>
@@ -52,11 +53,11 @@ nav button{flex:1;background:none;color:#eaf0fa;border-radius:0}
   <input id="pass" type="password" autocomplete="current-password" placeholder="Password (6+ characters)">
   <button id="signin">Log in</button>
   <button id="signup">Create account</button>
-  <button id="admin">Admin login</button>
 </section>
 
 <section id="home" hidden>
   <div class="top"><h2>Trading</h2><div id="price">100.00</div></div>
+  <p class="notice">Notice: Minimum buying limit 1000 coins. Minimum withdraw limit 30 days. </p>
   <small>Just Deal In Profits</small>
   <canvas id="chart"></canvas>
   <div class="card">
